@@ -54,7 +54,17 @@ describe('诊断：6 个构造用例 + 1 个 GENERIC', () => {
     const f = facts('ss-point');
     const d = diagnose({ ...f, question: 'Q1', answer: { kind: 'Q1', x: 3 } });
     expect(d.code).toBe('GENERIC');
-    expect(d.text).toBe('这次没命中已知错因：先找 V=0 的截面，再核对受拉侧');
+    expect(d.text).toBe('这次不是典型错法：先找 V=0 的截面，再看它落在哪');
+  });
+
+  it('GENERIC：Q2 走受拉侧那句，与 Q1 不同', () => {
+    const d = diagnose({
+      ...facts('ss-udl'),
+      question: 'Q2',
+      answer: { kind: 'Q2', side: 'bottom' },
+    });
+    expect(d.code).toBe('GENERIC');
+    expect(d.text).toBe('这次不是典型错法：先看弯矩图在零轴哪一侧，再判断受拉侧');
   });
 
   it('悬臂固定端是真最大值，不触发 E7', () => {
@@ -67,6 +77,7 @@ describe('诊断：6 个构造用例 + 1 个 GENERIC', () => {
     const f = facts('ss-point');
     const texts = [
       diagnose({ ...facts('ss-udl'), question: 'Q2', answer: { kind: 'Q2', side: 'top' } }).text,
+      diagnose({ ...facts('ss-udl'), question: 'Q2', answer: { kind: 'Q2', side: 'bottom' } }).text,
       diagnose({ ...facts('ss-udl'), question: 'Q1', answer: { kind: 'Q1', x: 0 } }).text,
       diagnose({ ...f, question: 'Q1', answer: { kind: 'Q1', x: 0 } }).text,
       diagnose({ ...f, question: 'Q1', answer: { kind: 'Q1', x: 3 } }).text,

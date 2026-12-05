@@ -15,6 +15,8 @@ export interface RenderOptions {
   showDragHandle?: boolean;
   /** 是否渲染预测提问态的点击命中区。 */
   pickBand?: boolean;
+  /** 诊断标记：一条竖线 + 标签；只在揭晓态传入。 */
+  diagMark?: { x: number; label: string } | null;
   /** 显示用符号：1 = M>0 下侧受拉；-1 = 只翻转显示的符号，物理受拉侧不变。 */
   displaySign?: 1 | -1;
   /** 采样点上限（≤400）。 */
@@ -138,9 +140,13 @@ function loadGlyph(beam: Beam, load: Load): string {
   const top = y - 62;
   if (load.kind === 'point') {
     const px = xToPx(load.a, L);
+    // P<0 表示向上的力：箭头从梁面指向荷载上方，标签保留负号。
+    const up = load.P < 0;
+    const y1 = up ? y - 6 : top;
+    const y2 = up ? top : y - 6;
     return `
       <g class="load load-point" aria-label="集中力 P=${fmt(load.P, 1)} kN，位置 x=${fmt(load.a, 2)} m">
-        <line class="arrow" x1="${fmt(px, 2)}" y1="${top}" x2="${fmt(px, 2)}" y2="${y - 6}" marker-end="url(#mk-load)" />
+        <line class="arrow" x1="${fmt(px, 2)}" y1="${y1}" x2="${fmt(px, 2)}" y2="${y2}" marker-end="url(#mk-load)" />
         <text class="load-label" x="${fmt(px, 2)}" y="${top - 10}" text-anchor="middle">P=${fmt(load.P, 1)} kN</text>
       </g>`;
   }
@@ -187,12 +193,24 @@ function dragHandle(beam: Beam): string {
   const point = beam.loads.find((l) => l.kind === 'point');
   if (!point || point.kind !== 'point') return '';
   const px = xToPx(point.a, beam.L);
-  return `<circle class="drag-handle" data-drag-handle="point" cx="${fmt(px, 2)}" cy="${VIEW.beamY - 36}" r="22" />`;
+  // 描边圆环 = 抓手圈；「可拖」小字与荷载标签同一基线，放在标签右侧。
+  return `
+      <g class="drag-handle-group">
+        <circle class="drag-handle" data-drag-handle="point" cx="${fmt(px, 2)}" cy="${VIEW.beamY - 36}" r="22" />
+        <text class="drag-hint" x="${fmt(px + 44, 2)}" y="${VIEW.beamY - 72}" text-anchor="start">可拖</text>
+      </g>`;
 }
 
 /** 预测提问态的点击命中区：覆盖梁与支座，两端各外扩 22px（≥44px 命中区）。 */
 function pickBand(): string {
   return `<rect class="pick-band" data-pick-band x="${VIEW.x0 - 22}" y="${VIEW.beamY - 44}" width="${VIEW.x1 - VIEW.x0 + 44}" height="96" />`;
+}
+
+/** 诊断标记：一条贯穿梁与内力图的竖线 + 标签（揭晓态才画）。 */
+function diagMark(mark: { x: number; label: string }, L: number): string {
+  const px = xToPx(mark.x, L);
+  const labelX = Math.min(VIEW.x1, Math.max(VIEW.x0, px));
+  return `<g class="diag-mark" aria-label="诊断标记：${esc(mark.label)}（x=${fmt(mark.x, 2)} m）"><line x1="${fmt(px, 2)}" y1="${VIEW.beamY - 70}" x2="${fmt(px, 2)}" y2="${VIEW.bmdY + VIEW.plotHalf}" /><text x="${fmt(labelX, 2)}" y="${VIEW.sfdY - VIEW.plotHalf - 6}" text-anchor="middle">${esc(mark.label)}</text></g>`;
 }
 
 function reactions(beam: Beam, result: SolverResult): string {
@@ -339,6 +357,7 @@ export function renderScene(beam: Beam, result: SolverResult, options: RenderOpt
   ${options.showDiagrams ? reactions(beam, result) : ''}
   ${diagrams}
   ${pins.join('')}
+  ${options.diagMark ? diagMark(options.diagMark, beam.L) : ''}
   <g class="legend" aria-label="图例">
     <text x="${VIEW.x0}" y="${VIEW.height - 14}">${esc(convention)}</text>
     <text x="${VIEW.x1}" y="${VIEW.height - 14}" text-anchor="end">V>0 画在轴上 · 虚线为弯矩图 · 实线为剪力图</text>

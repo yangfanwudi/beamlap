@@ -221,8 +221,16 @@ select {
 
 .scene .drag-handle {
   fill: transparent;
+  stroke: var(--accent);
+  stroke-width: 2;
   cursor: grab;
   touch-action: none;
+}
+
+.scene .drag-hint {
+  fill: var(--muted);
+  font-size: var(--fs-12);
+  pointer-events: none;
 }
 
 .scene .drag-handle:active {
@@ -326,6 +334,17 @@ select {
   opacity: 0.16;
 }
 
+.scene .diag-mark line {
+  stroke: var(--danger);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 3;
+}
+
+.scene .diag-mark text {
+  fill: var(--danger);
+  font-size: var(--fs-12);
+}
+
 .scene .probe-line {
   stroke: var(--accent);
   stroke-width: 1;
@@ -424,6 +443,13 @@ select {
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-12);
+}
+
+.score-line {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
 }
 
 .sign-panel {

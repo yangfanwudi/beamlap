@@ -32,7 +32,13 @@ function supports(beam: Beam): number[] {
   return beam.type === 'simple' ? [0, beam.L] : [0];
 }
 
-const GENERIC_TEXT = '这次没命中已知错因：先找 V=0 的截面，再核对受拉侧';
+const GENERIC_TEXT_Q1 = '这次不是典型错法：先找 V=0 的截面，再看它落在哪';
+const GENERIC_TEXT_Q2 = '这次不是典型错法：先看弯矩图在零轴哪一侧，再判断受拉侧';
+
+/** 兜底文案按题型分：位置题给找截面步骤，受拉侧题给看图步骤。 */
+function genericText(question: QuestionKind): string {
+  return question === 'Q2' ? GENERIC_TEXT_Q2 : GENERIC_TEXT_Q1;
+}
 
 /**
  * 规则化诊断。每条 ≤40 字；不说「你错了」，只说「你把 X 当成了 Y」。
@@ -54,14 +60,14 @@ export function diagnose(input: DiagnoseInput): Diagnosis {
         highlight: { x: xStar, label: '受拉侧' },
       };
     }
-    return { code: 'GENERIC', text: GENERIC_TEXT, highlight: { x: xStar, label: 'V=0 截面' } };
+    return { code: 'GENERIC', text: genericText('Q2'), highlight: { x: xStar, label: 'V=0 截面' } };
   }
 
   if (question === 'Q1' && answer.kind === 'Q1') {
     const clickX = answer.x;
     const wrong = Math.abs(clickX - xStar) > 0.15;
     if (!wrong) {
-      return { code: 'GENERIC', text: GENERIC_TEXT, highlight: { x: xStar, label: 'V=0 截面' } };
+      return { code: 'GENERIC', text: genericText('Q1'), highlight: { x: xStar, label: 'V=0 截面' } };
     }
     const udl = beam.loads.find((l) => l.kind === 'udl');
     if (udl && udl.kind === 'udl') {
@@ -89,5 +95,5 @@ export function diagnose(input: DiagnoseInput): Diagnosis {
     }
   }
 
-  return { code: 'GENERIC', text: GENERIC_TEXT, highlight: { x: xStar, label: 'V=0 截面' } };
+  return { code: 'GENERIC', text: genericText(question), highlight: { x: xStar, label: 'V=0 截面' } };
 }

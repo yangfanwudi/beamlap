@@ -1,3 +1,4 @@
+import type { DiagCode } from '../rules/diagnose';
 import type { Beam } from '../types';
 
 export interface Preset {
@@ -86,15 +87,20 @@ function loadKind(beam: Beam): string {
 
 /**
  * 同型推荐：同梁型优先、同荷载次之、排除当前题。
+ * 传入错因 code 时先按错因挑荷载：E7 优先集中力、E2 优先均布；
+ * 其余情况保持「同梁型优先、同荷载次之」。
  * 返回其余全部可出题 preset（因此 4 个可出题 preset 两两可达）。
  */
-export function recommend(presetId: string): string[] {
+export function recommend(presetId: string, code?: DiagCode): string[] {
   const current = getPreset(presetId);
   const others = quizzablePresets().filter((p) => p.id !== presetId);
   if (!current) return others.map((p) => p.id);
+  const prefer = code === 'E7' ? 'point' : code === 'E2' ? 'udl' : null;
   return others
     .map((p) => {
       let score = 0;
+      // 错因偏好的权重高于「同梁型 + 同荷载」之和，保证它排第一。
+      if (prefer && loadKind(p.beam) === prefer) score += 4;
       if (p.beam.type === current.beam.type) score += 2;
       if (loadKind(p.beam) === loadKind(current.beam)) score += 1;
       return { id: p.id, score };

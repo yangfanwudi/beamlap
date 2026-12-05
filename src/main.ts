@@ -1,6 +1,6 @@
 import './styles/tokens.css';
 import { DEFAULT_PRESET_ID, PRESETS, getPreset, recommend } from './data/presets';
-import { applyPreset, mountDrag, updatePointLoad } from './interact/drag';
+import { applyPreset, clampX, mountDrag, snapX, updatePointLoad } from './interact/drag';
 import { numericFields, parseNumber, setNumeric, type NumericKey } from './interact/numeric';
 import { judgeAnswer, type Verdict } from './predict/judge';
 import {
@@ -78,6 +78,8 @@ interface AppState extends PredictState {
   diagnosis: Diagnosis | null;
   studentX: number | null;
   signConvention: SignConvention;
+  /** 本轮预测战绩：进预测清零、揭晓累加、退出清零。 */
+  score: { right: number; wrong: number };
 }
 
 const startBeam = applyPreset(getPreset(DEFAULT_PRESET_ID)!.beam);
@@ -92,6 +94,7 @@ const state: AppState = {
   diagnosis: null,
   studentX: null,
   signConvention: 'sagging-positive',
+  score: { right: 0, wrong: 0 },
 };
 
 let probe: ProbeHandle | null = null;
@@ -117,6 +120,7 @@ function renderSceneOnly(): void {
     correctX: revealed ? s.result.maxAbsM.x : null,
     showDragHandle: s.mode === 'explore',
     pickBand: s.mode === 'predict' && s.status === 'asking' && s.question === 'Q1',
+    diagMark: revealed && s.diagnosis ? s.diagnosis.highlight : null,
     displaySign: s.signConvention === 'sagging-positive' ? 1 : -1,
     title: `梁鉴 BeamLab：${preset?.title ?? ''}`,
   });
@@ -159,6 +163,10 @@ function kindSwitchHtml(): string {
     </div>`;
 }
 
+function scoreLineHtml(): string {
+  return `<p class="score-line">本轮：${state.score.right} 对 ${state.score.wrong} 错</p>`;
+}
+
 function questionCardHtml(): string {
   const s = state;
   const q = s.questionObj;
@@ -168,12 +176,23 @@ function questionCardHtml(): string {
         s.pendingX == null
           ? '还没点：在梁上点一下你猜的危险截面'
           : `你点了 x = ${fmt(s.pendingX, 2)} m`;
+      // 手机点不准：点过梁之后给 ±0.1 m 微调。
+      const nudge =
+        s.pendingX == null
+          ? ''
+          : `<div class="options">
+          <button class="btn" data-action="nudge" data-delta="-0.1">◀ 0.1 m</button>
+          <button class="btn" data-action="nudge" data-delta="0.1">0.1 m ▶</button>
+        </div>`;
       return `
       <div class="question-card" data-question>
         <h2>${esc(q?.text ?? '')}</h2>
+        ${scoreLineHtml()}
         <p class="lock-note">${esc(picked)}</p>
+        ${nudge}
         <div class="options">
           <button class="btn primary" data-action="submit"${s.pendingX == null ? ' disabled' : ''}>提交</button>
+          <button class="btn" data-action="exit">退出预测</button>
         </div>
         ${kindSwitchHtml()}
         <p class="lock-note">${LOCK_NOTE}</p>
@@ -185,7 +204,11 @@ function questionCardHtml(): string {
     return `
       <div class="question-card" data-question>
         <h2>${esc(q?.text ?? '')}</h2>
+        ${scoreLineHtml()}
         <div class="options">${options}</div>
+        <div class="options">
+          <button class="btn" data-action="exit">退出预测</button>
+        </div>
         ${kindSwitchHtml()}
         <p class="lock-note">${LOCK_NOTE}</p>
       </div>`;
@@ -199,7 +222,7 @@ function questionCardHtml(): string {
       : '差一点。';
   const diag =
     s.diagnosis && !v?.correct ? `<p class="diagnose">${esc(s.diagnosis.text)}</p>` : '';
-  const sameId = recommend(s.presetId)[0];
+  const sameId = recommend(s.presetId, s.diagnosis?.code)[0];
   const samePreset = sameId ? getPreset(sameId) : undefined;
   const sameLabel = samePreset
     ? `再来一道同型：${beamTypeLabel(samePreset.beam)} + ${loadLabel(samePreset.beam)}`
@@ -207,10 +230,11 @@ function questionCardHtml(): string {
   return `
     <div class="question-card" data-question>
       <h2>${esc(q?.text ?? '')}</h2>
+      ${scoreLineHtml()}
       <p class="feedback ${v?.correct ? 'ok' : 'bad'}">${esc(feedback)}</p>
       ${diag}
       <div class="options">
-        <button class="btn primary" data-action="again">再来一题</button>
+        <button class="btn primary" data-action="again">同一根梁换题型</button>
         <button class="btn" data-action="same">${esc(sameLabel)}</button>
         <button class="btn" data-action="share">复制这道题给别人</button>
         <button class="btn" data-action="exit">退出预测</button>
@@ -236,6 +260,7 @@ function renderAll(): void {
          <select id="preset" data-preset>${PRESETS.map(
            (p) => `<option value="${p.id}"${p.id === s.presetId ? ' selected' : ''}>${esc(p.title)}</option>`,
          ).join('')}</select>
+         <button class="btn" data-action="reset">重置这根梁</button>
          <span class="badge">探索</span>`
       : `<span class="badge locked">预测（图已锁定）</span>`;
 
@@ -247,7 +272,8 @@ function renderAll(): void {
   const positive = s.signConvention === 'sagging-positive' ? '下侧' : '上侧';
   signHost.innerHTML = `
     <span>本页约定：M&gt;0 = ${positive}受拉（弯矩图画在受拉侧）</span>
-    <button class="btn" data-action="sign">切换符号约定</button>`;
+    <button class="btn" data-action="sign">切换符号约定</button>
+    <span>只改标注的符号，弯矩图仍画在受拉侧</span>`;
 }
 
 function animateReveal(): void {
@@ -268,7 +294,12 @@ function syncHash(): void {
     history.replaceState(
       null,
       '',
-      encodeShare({ presetId: state.presetId, question: state.question, locked: true }),
+      encodeShare({
+        presetId: state.presetId,
+        question: state.question,
+        locked: true,
+        beam: state.beam,
+      }),
     );
   } else {
     history.replaceState(null, '', location.pathname + location.search);
@@ -283,6 +314,13 @@ function clearPredictExtras(): void {
   state.studentX = null;
 }
 
+const NO_FORCE_NOTE = '这根梁现在没有内力，先把荷载调大一点';
+
+/** 荷载全为 0 之类：|M|max 退化到 0，出不了题。 */
+function hasInternalForce(): boolean {
+  return state.result.maxAbsM.value > 1e-9;
+}
+
 function startPredict(kind: QuestionKind): void {
   if (!getPreset(state.presetId)?.quizzable) {
     const next = recommend(state.presetId)[0];
@@ -290,6 +328,10 @@ function startPredict(kind: QuestionKind): void {
       setPreset(next);
       showToast('这个示例只演示不出题，已换到可出题的示例梁。');
     }
+  }
+  if (!hasInternalForce()) {
+    showToast(NO_FORCE_NOTE);
+    return;
   }
   let q = pickQuestion(state.beam, state.result, kind);
   if (!q) {
@@ -305,13 +347,19 @@ function startPredict(kind: QuestionKind): void {
   Object.assign(state, enterPredict(state, kind));
   clearPredictExtras();
   state.questionObj = q;
+  state.score = { right: 0, wrong: 0 };
   tutorial?.destroy();
   tutorial = null;
   syncHash();
   renderAll();
 }
 
-function askAgain(kind: QuestionKind): void {
+/** 同一根梁换成指定题型。 */
+function askKind(kind: QuestionKind): void {
+  if (!hasInternalForce()) {
+    showToast(NO_FORCE_NOTE);
+    return;
+  }
   const q = pickQuestion(state.beam, state.result, kind);
   if (!q) {
     showToast('这题有两个并列最优，换一道更清楚的。');
@@ -324,10 +372,17 @@ function askAgain(kind: QuestionKind): void {
   renderAll();
 }
 
+/** 「再来一题」：同一根梁换题型（Q1↔Q2），preset 不变，避免背答案。 */
+function askAgain(): void {
+  askKind(state.question === 'Q1' ? 'Q2' : 'Q1');
+}
+
 function submit(answer: Answer): void {
   if (state.mode !== 'predict' || state.status !== 'asking' || !state.question) return;
   const verdict = judgeAnswer(state.question, answer, state.result);
   state.verdict = verdict;
+  if (verdict.correct) state.score.right += 1;
+  else state.score.wrong += 1;
   state.studentX = answer.kind === 'Q1' ? answer.x : null;
   state.diagnosis = verdict.correct
     ? null
@@ -347,6 +402,7 @@ function submit(answer: Answer): void {
 function leavePredict(): void {
   Object.assign(state, exitPredict(state));
   clearPredictExtras();
+  state.score = { right: 0, wrong: 0 };
   syncHash();
   renderAll();
 }
@@ -373,20 +429,29 @@ app.addEventListener('click', (ev) => {
   } else if (action === 'answer') {
     const side = target.dataset.side as Side;
     submit({ kind: 'Q2', side });
+  } else if (action === 'nudge') {
+    if (state.pendingX == null) return;
+    const delta = Number(target.dataset.delta);
+    if (!Number.isFinite(delta)) return;
+    state.pendingX = clampX(snapX(state.pendingX + delta), state.beam.L);
+    renderAll();
   } else if (action === 'kind') {
-    askAgain(target.dataset.kind as QuestionKind);
+    askKind(target.dataset.kind as QuestionKind);
   } else if (action === 'again') {
-    askAgain(state.question ?? 'Q1');
+    askAgain();
   } else if (action === 'same') {
-    const next = recommend(state.presetId)[0];
+    const next = recommend(state.presetId, state.diagnosis?.code)[0];
     if (next) {
       setPreset(next);
-      askAgain(state.question ?? 'Q1');
+      askKind(state.question ?? 'Q1');
     }
   } else if (action === 'share') {
     void shareLink();
   } else if (action === 'exit') {
     leavePredict();
+  } else if (action === 'reset') {
+    setPreset(state.presetId);
+    renderAll();
   } else if (action === 'sign') {
     state.signConvention =
       state.signConvention === 'sagging-positive' ? 'hogging-positive' : 'sagging-positive';
@@ -451,5 +516,9 @@ if (decoded.fallback && location.hash.length > 0) {
   showToast('这个链接的题目不存在，已回到示例梁。');
 }
 setPreset(decoded.presetId);
+if (decoded.beam) {
+  state.beam = applyPreset(decoded.beam);
+  state.result = solve(state.beam);
+}
 renderAll();
 if (decoded.locked) startPredict(decoded.question);

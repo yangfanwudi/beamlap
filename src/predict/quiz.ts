@@ -14,6 +14,7 @@ function fmt2(v: number): string {
 
 /**
  * 出题（一轮只出一题）。
+ * - 梁上没有内力（|M|max ≤ 1e-9）不出题；
  * - `tied`（第二候选差 <5%）不出题；
  * - Q2 在 |M(x*)| < 5% max 时不出题；
  * - 返回 null 时由调用方 toast 并换一道。
@@ -23,6 +24,7 @@ export function pickQuestion(
   result: SolverResult,
   kind: QuestionKind,
 ): Question | null {
+  if (result.maxAbsM.value <= 1e-9) return null;
   if (result.maxAbsM.tied) return null;
   if (kind === 'Q1') {
     return { kind: 'Q1', text: '|M| 最大的截面在哪？在梁上点一下。' };
