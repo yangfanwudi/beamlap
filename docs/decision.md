@@ -26,14 +26,24 @@
 
 ## 5. 部署状态（2026-12-05）
 
+### 5.1 TRAE 部署（未完成）
+
 - 站点「梁鉴 BeamLab」已创建成功：仅自己可见，站点 ID `37nv19curueetbsyoi8`。
 - 但 `sites get` / `sites update` / `deployments list` / `deployments create` 用同一 ID 一律返回
   `SERVICE_993500 deploy target not found`；`deployments create` 已通过源校验与上传，在创建部署时失败。
   等待 75 秒后重试结果相同；`sites list` 与 `sites list --current-session` 均能列出该站点。
 - 结论：平台侧列表接口与单站点接口对同一 ID 的可见性不一致，属于服务端问题。
   按部署技能规则，单站点接口报 `SERVICE_993500` 时只能刷新列表另选站点，而当前列表只有这一个站点；
-  规则同时禁止为消除歧义自行创建第二个站点，因此部署流程在此停止，等待本人决定（见 `error.md` 的 E-20261205-04）。
-- 备选路径：`docs/deploy.md` 的 Pages 备链与 `dist-single/beamlap.html` 单文件兜底（单文件已验证可离线打开）。
+  规则同时禁止为消除歧义自行创建第二个站点，因此 TRAE 部署在此停止（见 `error.md` 的 E-20261205-04）。
+- 站点保留，等平台恢复后重试 `deployments create` 即可把主链切回 TRAE。
+
+### 5.2 GitHub Pages（已上线，当前主链）
+
+- 仓库：`https://github.com/yangfanwudi/beamlap`（公开），`main` 存源码，`gh-pages` 分支发布 `dist/`（含 `.nojekyll`）。
+- 线上地址：https://hub.vocabfan.online/beamlap/ （http 与 https 均返回 200；Pages 状态 built）。
+- 已验证：`node scripts/check-url.mjs` 返回 `status:200`、`hasTitle:true`；`assets/*.js`（32600 B）与 `assets/*.css`（6149 B）均 200；
+  390px 下完整走通「开始预测 → 点梁 → 提交 → 揭晓」，控制台无错误。
+- 提交身份：仓库内 `user.name = yangfanwudi`、`user.email = yangfanwudi@users.noreply.github.com`（仅本仓库，避免暴露私人邮箱）。
 
 ## 4. 证据
 

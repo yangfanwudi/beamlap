@@ -20,8 +20,8 @@ try {
     hasTitle: text.includes('梁鉴'),
   };
   console.log(JSON.stringify(out));
-  process.exit(res.ok && out.hasTitle ? 0 : 1);
+  process.exitCode = res.ok && out.hasTitle ? 0 : 1;
 } catch (err) {
   console.log(JSON.stringify({ url, error: String(err), ms: Date.now() - started }));
-  process.exit(1);
+  process.exitCode = 1;
 }
